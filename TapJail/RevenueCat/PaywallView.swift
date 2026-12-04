@@ -7,6 +7,7 @@ struct TapJailPaywallView: View {
     var onEntitlementUnlocked: (() -> Void)?
 
     @State private var selectedPackageIdentifier: String?
+    @State private var introEligibility: [String: IntroEligibilityStatus] = [:]
 
     private var packages: [Package] {
         let availablePackages = purchases.offerings?.current?.availablePackages ?? []
@@ -70,9 +71,11 @@ struct TapJailPaywallView: View {
                 await purchases.refresh()
             }
             selectDefaultPackage()
+            await refreshIntroEligibility()
         }
         .onChange(of: packages.map(\.identifier)) { _, _ in
             selectDefaultPackage()
+            Task { await refreshIntroEligibility() }
         }
         .onChange(of: purchases.isPro) { _, isPro in
             if isPro {
@@ -296,6 +299,7 @@ struct TapJailPaywallView: View {
                             Text(billingDescription(for: package))
                                 .font(.tapJail(13))
                                 .foregroundStyle(TapJailColor.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         Spacer(minLength: 12)
@@ -326,28 +330,43 @@ struct TapJailPaywallView: View {
     }
 
     private func purchaseSummary(for package: Package) -> some View {
-        VStack(spacing: 6) {
+        let introTerms = eligibleIntroTerms(for: package)
+
+        return VStack(spacing: 6) {
             Text("YOU WILL BE BILLED")
                 .font(.tapJail(12, weight: .bold))
                 .foregroundStyle(TapJailColor.muted)
                 .tracking(1.2)
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(package.storeProduct.localizedPriceString)
-                    .font(.tapJail(46, weight: .bold))
+            if let introTerms {
+                Text(introTerms.offerSummary())
+                    .font(.tapJail(28, weight: .bold))
                     .foregroundStyle(TapJailColor.white)
-                    .monospacedDigit()
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                Text(billingUnit(for: package))
+                Text("then \(package.storeProduct.localizedPriceString) \(billingUnit(for: package))")
                     .font(.tapJail(18, weight: .bold))
                     .foregroundStyle(TapJailColor.muted)
+                    .multilineTextAlignment(.center)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(package.storeProduct.localizedPriceString)
+                        .font(.tapJail(46, weight: .bold))
+                        .foregroundStyle(TapJailColor.white)
+                        .monospacedDigit()
+
+                    Text(billingUnit(for: package))
+                        .font(.tapJail(18, weight: .bold))
+                        .foregroundStyle(TapJailColor.muted)
+                }
             }
-            .accessibilityElement(children: .combine)
 
             Text(planName(for: package))
                 .font(.tapJail(15))
                 .foregroundStyle(TapJailColor.muted)
         }
+        .accessibilityElement(children: .combine)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
         .background(TapJailColor.surface)
@@ -380,6 +399,13 @@ struct TapJailPaywallView: View {
         Group {
             if isLifetime(package) {
                 Text("This is a one-time purchase charged to your Apple ID.")
+            } else if let introTerms = eligibleIntroTerms(for: package) {
+                Text(
+                    introTerms.renewalDisclosure(
+                        regularPrice: package.storeProduct.localizedPriceString,
+                        billingUnit: billingUnit(for: package)
+                    )
+                )
             } else {
                 Text(
                     "Payment will be charged to your Apple ID at confirmation. "
@@ -497,15 +523,57 @@ struct TapJailPaywallView: View {
             return "One-time purchase"
         }
 
-        return "Billed \(package.storeProduct.localizedPriceString) \(billingUnit(for: package))"
+        let price = package.storeProduct.localizedPriceString
+        let regularPrice = "Billed \(price) \(billingUnit(for: package))"
+        guard let introTerms = eligibleIntroTerms(for: package) else {
+            return regularPrice
+        }
+
+        return "\(introTerms.offerSummary()), then billed \(price) \(billingUnit(for: package))"
     }
 
     private func purchaseButtonTitle(for package: Package) -> String {
+        if let introTerms = eligibleIntroTerms(for: package) {
+            return introTerms.buttonTitle()
+        }
+
         if isLifetime(package) {
             return "Commit to My Time - \(package.storeProduct.localizedPriceString)"
         }
 
         return "Start My Commitment - \(package.storeProduct.localizedPriceString) \(billingUnit(for: package))"
+    }
+
+    private func refreshIntroEligibility() async {
+        var statuses: [String: IntroEligibilityStatus] = [:]
+        for package in packages {
+            let product = package.storeProduct
+            statuses[product.productIdentifier] = await Purchases.shared.checkTrialOrIntroDiscountEligibility(
+                product: product
+            )
+        }
+        introEligibility = statuses
+    }
+
+    /// Shows an introductory offer only when StoreKit has one and RevenueCat says this user can receive it.
+    /// Unknown eligibility keeps the regular price, so the paywall does not advertise a trial the user cannot get.
+    private func eligibleIntroTerms(for package: Package) -> IntroOfferTerms? {
+        let product = package.storeProduct
+        guard introEligibility[product.productIdentifier] == .eligible,
+              let discount = product.introductoryDiscount,
+              discount.type == .introductory,
+              let paymentMode = IntroOfferPaymentMode(paymentMode: discount.paymentMode),
+              let periodUnit = IntroOfferPeriodUnit(unit: discount.subscriptionPeriod.unit) else {
+            return nil
+        }
+
+        return IntroOfferTerms(
+            paymentMode: paymentMode,
+            localizedPriceString: discount.localizedPriceString,
+            periodValue: discount.subscriptionPeriod.value,
+            periodUnit: periodUnit,
+            numberOfPeriods: discount.numberOfPeriods
+        )
     }
 
     private func isLifetime(_ package: Package) -> Bool {
@@ -530,6 +598,38 @@ struct TapJailPaywallView: View {
 extension View {
     func requiresPro() -> some View {
         self.modifier(ProEntitlementModifier())
+    }
+}
+
+private extension IntroOfferPaymentMode {
+    init?(paymentMode: StoreProductDiscount.PaymentMode) {
+        switch paymentMode {
+        case .freeTrial:
+            self = .freeTrial
+        case .payUpFront:
+            self = .payUpFront
+        case .payAsYouGo:
+            self = .payAsYouGo
+        @unknown default:
+            return nil
+        }
+    }
+}
+
+private extension IntroOfferPeriodUnit {
+    init?(unit: SubscriptionPeriod.Unit) {
+        switch unit {
+        case .day:
+            self = .day
+        case .week:
+            self = .week
+        case .month:
+            self = .month
+        case .year:
+            self = .year
+        @unknown default:
+            return nil
+        }
     }
 }
 
