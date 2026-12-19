@@ -7,7 +7,7 @@ enum RunPricingTests {
 
     static func main() {
         timeWorthMath()
-        hourlyRateParsing()
+        hourlySlider()
         trialTimelineDates()
         reminderTiming()
 
@@ -30,20 +30,21 @@ enum RunPricingTests {
         check(TimeWorthCalculator.yearlyCost(dailyHours: 4, hourlyRate: -10) == nil, "negative rate rejected")
         check(TimeWorthCalculator.yearlyCost(dailyHours: 4, hourlyRate: .nan) == nil, "NaN rate rejected")
         check(TimeWorthCalculator.yearlyCost(dailyHours: 0, hourlyRate: 25) == nil, "zero hours rejected")
-        check(TimeWorthCalculator.presetHourlyRates == [15, 25, 50, 100], "preset values")
     }
 
-    static func hourlyRateParsing() {
-        let us = Locale(identifier: "en_US")
-        let de = Locale(identifier: "de_DE")
-        check(TimeWorthCalculator.parseHourlyRate("32.5", locale: us) == 32.5, "US decimal")
-        check(TimeWorthCalculator.parseHourlyRate("32,5", locale: de) == 32.5, "German decimal comma")
-        check(TimeWorthCalculator.parseHourlyRate(" 40 ", locale: us) == 40, "trims whitespace")
-        check(TimeWorthCalculator.parseHourlyRate("0", locale: us) == nil, "zero rejected")
-        check(TimeWorthCalculator.parseHourlyRate("0.00", locale: us) == nil, "zero decimal rejected")
-        check(TimeWorthCalculator.parseHourlyRate("-5", locale: us) == nil, "negative rejected")
-        check(TimeWorthCalculator.parseHourlyRate("abc", locale: us) == nil, "text rejected")
-        check(TimeWorthCalculator.parseHourlyRate("", locale: us) == nil, "empty rejected")
+    static func hourlySlider() {
+        let values = TimeWorthCalculator.sliderValues
+        check(values.first == 1, "slider starts at $1")
+        check(values.last == 1000, "slider ends at $1,000")
+        check(zip(values, values.dropFirst()).allSatisfy { $0 < $1 }, "slider values strictly increase")
+        check(TimeWorthCalculator.sliderValue(at: TimeWorthCalculator.defaultSliderIndex) == 25, "default is $25")
+        check(TimeWorthCalculator.isTopOfRange(index: values.count - 1), "last index is the + value")
+        check(!TimeWorthCalculator.isTopOfRange(index: values.count - 2), "second to last is not +")
+        check(TimeWorthCalculator.sliderValue(at: -5) == 1, "index clamps low")
+        check(TimeWorthCalculator.sliderValue(at: 10_000) == 1000, "index clamps high")
+        for preset in [15.0, 50, 100, 250, 500] {
+            check(values.contains(preset), "slider can land on $\(Int(preset))")
+        }
     }
 
     // MARK: - Trial timeline

@@ -3,7 +3,28 @@ import Foundation
 /// Turns the user's own onboarding answers into a yearly cost of phone time.
 /// No assumed values: every number comes from what the user entered.
 enum TimeWorthCalculator {
-    static let presetHourlyRates: [Double] = [15, 25, 50, 100]
+    /// Hourly values the onboarding slider snaps to, $1 to $1,000. Steps widen as values grow,
+    /// so low values stay precise and the top of the range is still quick to reach.
+    static let sliderValues: [Double] = {
+        var values: [Double] = []
+        values += stride(from: 1.0, through: 20, by: 1)
+        values += stride(from: 25.0, through: 100, by: 5)
+        values += stride(from: 110.0, through: 300, by: 10)
+        values += stride(from: 325.0, through: 500, by: 25)
+        values += stride(from: 550.0, through: 1000, by: 50)
+        return values
+    }()
+
+    static let defaultSliderIndex: Int = sliderValues.firstIndex(of: 25) ?? 0
+
+    /// The top of the slider reads "$1,000+" and counts as $1,000 in the math.
+    static func isTopOfRange(index: Int) -> Bool {
+        index >= sliderValues.count - 1
+    }
+
+    static func sliderValue(at index: Int) -> Double {
+        sliderValues[min(max(index, 0), sliderValues.count - 1)]
+    }
 
     static func isValidHourlyRate(_ rate: Double) -> Bool {
         rate.isFinite && rate > 0
@@ -15,26 +36,5 @@ enum TimeWorthCalculator {
             return nil
         }
         return dailyHours * 365 * hourlyRate
-    }
-
-    /// Parses a custom hourly value typed with a decimal pad.
-    /// Accepts the locale's decimal separator and grouping separator. Rejects 0, negatives and text.
-    static func parseHourlyRate(_ text: String, locale: Locale = .current) -> Double? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.numberStyle = .decimal
-
-        let value: Double?
-        if let number = formatter.number(from: trimmed) {
-            value = number.doubleValue
-        } else {
-            value = Double(trimmed.replacingOccurrences(of: ",", with: "."))
-        }
-
-        guard let value, isValidHourlyRate(value) else { return nil }
-        return value
     }
 }
