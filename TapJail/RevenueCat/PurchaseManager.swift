@@ -41,6 +41,10 @@ final class PurchaseManager: NSObject, ObservableObject {
             let result = try await Purchases.shared.purchase(package: package)
             guard !result.userCancelled else { return }
             apply(result.customerInfo)
+            TrialReminderScheduler.scheduleIfTrialStarted(
+                customerInfo: result.customerInfo,
+                localizedPrice: package.storeProduct.localizedPriceString
+            )
         } catch {
             purchaseError = PurchaseManagerError(error)
         }
@@ -75,6 +79,7 @@ final class PurchaseManager: NSObject, ObservableObject {
         customerInfo = info
         isPro = info.entitlements[TapJailConstants.RevenueCat.proEntitlement]?.isActive == true
         hasLoadedCustomerInfo = true
+        TrialReminderScheduler.cancelIfNoLongerTrial(customerInfo: info)
     }
 }
 

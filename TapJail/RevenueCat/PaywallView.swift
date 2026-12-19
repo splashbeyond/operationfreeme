@@ -1,5 +1,6 @@
 import RevenueCat
 import SwiftUI
+import UserNotifications
 
 struct TapJailPaywallView: View {
     @EnvironmentObject private var purchases: PurchaseManager
@@ -7,6 +8,9 @@ struct TapJailPaywallView: View {
     var onEntitlementUnlocked: (() -> Void)?
 
     @State private var selectedPackageIdentifier: String?
+    @State private var introEligibility: [String: IntroEligibilityStatus] = [:]
+    @State private var timeWorth: TimeWorthStore.Answers? = TimeWorthStore.load()
+    @State private var canPromiseReminder = false
 
     private var packages: [Package] {
         let availablePackages = purchases.offerings?.current?.availablePackages ?? []
@@ -39,11 +43,29 @@ struct TapJailPaywallView: View {
                     if packages.isEmpty {
                         unavailableState
                     } else {
+                        if let timeWorth {
+                            valueAnchor(for: timeWorth)
+                        }
+
                         packageOptions
 
                         if let selectedPackage {
                             purchaseSummary(for: selectedPackage)
+
+                            if let timeline = trialTimeline(for: selectedPackage) {
+                                trialTimelineView(timeline, package: selectedPackage)
+                            }
+
                             purchaseButton(for: selectedPackage)
+
+                            if let timeline = trialTimeline(for: selectedPackage) {
+                                Text("\(timeline.trialDays) days free, then \(selectedPackage.storeProduct.localizedPriceString) \(billingUnit(for: selectedPackage)). Cancel anytime.")
+                                    .font(.tapJail(14, weight: .bold))
+                                    .foregroundStyle(TapJailColor.white)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
                             renewalDisclosure(for: selectedPackage)
                         }
                     }
@@ -70,9 +92,13 @@ struct TapJailPaywallView: View {
                 await purchases.refresh()
             }
             selectDefaultPackage()
+            timeWorth = TimeWorthStore.load()
+            await refreshReminderPermission()
+            await refreshIntroEligibility()
         }
         .onChange(of: packages.map(\.identifier)) { _, _ in
             selectDefaultPackage()
+            Task { await refreshIntroEligibility() }
         }
         .onChange(of: purchases.isPro) { _, isPro in
             if isPro {
@@ -122,7 +148,6 @@ struct TapJailPaywallView: View {
                 Text("365")
                     .font(.tapJail(48, weight: .bold))
                     .foregroundStyle(TapJailColor.white)
-                    .monospacedDigit()
 
                 Text("hours a year")
                     .font(.tapJail(18, weight: .bold))
@@ -296,14 +321,22 @@ struct TapJailPaywallView: View {
                             Text(billingDescription(for: package))
                                 .font(.tapJail(13))
                                 .foregroundStyle(TapJailColor.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         Spacer(minLength: 12)
 
-                        Text(package.storeProduct.localizedPriceString)
-                            .font(.tapJail(20, weight: .bold))
-                            .foregroundStyle(TapJailColor.white)
-                            .monospacedDigit()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(package.storeProduct.localizedPriceString)
+                                .font(.tapJail(20, weight: .bold))
+                                .foregroundStyle(TapJailColor.white)
+
+                            if isYearly(package), let perWeek = weeklyEquivalent(for: package) {
+                                Text("\(perWeek)/week")
+                                    .font(.tapJail(12))
+                                    .foregroundStyle(TapJailColor.muted)
+                            }
+                        }
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity)
@@ -325,29 +358,192 @@ struct TapJailPaywallView: View {
         }
     }
 
+    private func valueAnchor(for answers: TimeWorthStore.Answers) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let cost = answers.yearlyCost {
+                Text("You estimated your phone time is worth about \(Self.wholeCurrency(cost)) a year.")
+                    .font(.tapJail(15, weight: .bold))
+                    .foregroundStyle(TapJailColor.white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let yearly = packages.first(where: isYearly), selectedPackage.map(isYearly) == true {
+                Text("TapJail Pro Yearly is \(yearly.storeProduct.localizedPriceString) a year.")
+                    .font(.tapJail(14))
+                    .foregroundStyle(TapJailColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(TapJailColor.surface)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(TapJailColor.divider, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Live yearly price / 52, formatted with the product's own currency formatter.
+    private func weeklyEquivalent(for package: Package) -> String? {
+        let product = package.storeProduct
+        guard let formatter = product.priceFormatter?.copy() as? NumberFormatter else { return nil }
+        formatter.roundingMode = .halfUp
+        let weekly = product.price / 52
+        return formatter.string(from: weekly as NSDecimalNumber)
+    }
+
+    private static func wholeCurrency(_ value: Double) -> String {
+        let code = Locale.current.currency?.identifier ?? "USD"
+        return value.formatted(.currency(code: code).precision(.fractionLength(0)))
+    }
+
+    private func trialTimeline(for package: Package) -> TrialTimeline? {
+        guard isYearly(package),
+              let terms = eligibleIntroTerms(for: package),
+              terms.paymentMode == .freeTrial else {
+            return nil
+        }
+        return TrialTimeline(
+            today: Date(),
+            periodValue: terms.periodValue,
+            periodUnit: terms.periodUnit,
+            numberOfPeriods: terms.numberOfPeriods
+        )
+    }
+
+    private func trialTimelineView(_ timeline: TrialTimeline, package: Package) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("HOW YOUR TRIAL WORKS")
+                .font(.tapJail(12, weight: .bold))
+                .foregroundStyle(TapJailColor.muted)
+                .tracking(1.1)
+                .padding(.bottom, 14)
+
+            timelineStep(
+                icon: "lock.open.fill",
+                label: "Today, \(Self.shortDate(timeline.start))",
+                detail: "Unlock TapJail and set your first daily limit.",
+                isLast: false
+            )
+
+            if let reminderDate = timeline.reminderDate, let reminderDay = timeline.reminderDay {
+                timelineStep(
+                    icon: "bell.fill",
+                    label: "Day \(reminderDay), \(Self.shortDate(reminderDate))",
+                    detail: canPromiseReminder
+                        ? "We'll remind you before your trial ends."
+                        : "Two days before your trial ends.",
+                    isLast: false
+                )
+            }
+
+            timelineStep(
+                icon: "creditcard.fill",
+                label: "Day \(timeline.trialDays), \(Self.shortDate(timeline.billingDate))",
+                detail: "Your trial ends and you'll be billed \(package.storeProduct.localizedPriceString) \(billingUnit(for: package)) unless you cancel.",
+                isLast: true
+            )
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(TapJailColor.surface)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(TapJailColor.divider, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func timelineStep(icon: String, label: String, detail: String, isLast: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 0) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(TapJailColor.black)
+                    .frame(width: 28, height: 28)
+                    .background(TapJailColor.green)
+                    .clipShape(Circle())
+
+                if !isLast {
+                    Rectangle()
+                        .fill(TapJailColor.divider)
+                        .frame(width: 2)
+                        .frame(maxHeight: .infinity)
+                }
+            }
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                    .font(.tapJail(15, weight: .bold))
+                    .foregroundStyle(TapJailColor.white)
+
+                Text(detail)
+                    .font(.tapJail(13))
+                    .foregroundStyle(TapJailColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.bottom, isLast ? 0 : 16)
+
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func shortDate(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    /// The timeline promises a reminder only if one can actually be delivered.
+    private func refreshReminderPermission() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral, .notDetermined:
+            canPromiseReminder = true
+        default:
+            canPromiseReminder = false
+        }
+    }
+
     private func purchaseSummary(for package: Package) -> some View {
-        VStack(spacing: 6) {
+        let introTerms = eligibleIntroTerms(for: package)
+
+        return VStack(spacing: 6) {
             Text("YOU WILL BE BILLED")
                 .font(.tapJail(12, weight: .bold))
                 .foregroundStyle(TapJailColor.muted)
                 .tracking(1.2)
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(package.storeProduct.localizedPriceString)
-                    .font(.tapJail(46, weight: .bold))
+            if let introTerms {
+                Text(introTerms.offerSummary())
+                    .font(.tapJail(28, weight: .bold))
                     .foregroundStyle(TapJailColor.white)
-                    .monospacedDigit()
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                Text(billingUnit(for: package))
+                Text("then \(package.storeProduct.localizedPriceString) \(billingUnit(for: package))")
                     .font(.tapJail(18, weight: .bold))
                     .foregroundStyle(TapJailColor.muted)
+                    .multilineTextAlignment(.center)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(package.storeProduct.localizedPriceString)
+                        .font(.tapJail(46, weight: .bold))
+                        .foregroundStyle(TapJailColor.white)
+
+                    Text(billingUnit(for: package))
+                        .font(.tapJail(18, weight: .bold))
+                        .foregroundStyle(TapJailColor.muted)
+                }
             }
-            .accessibilityElement(children: .combine)
 
             Text(planName(for: package))
                 .font(.tapJail(15))
                 .foregroundStyle(TapJailColor.muted)
         }
+        .accessibilityElement(children: .combine)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
         .background(TapJailColor.surface)
@@ -380,6 +576,13 @@ struct TapJailPaywallView: View {
         Group {
             if isLifetime(package) {
                 Text("This is a one-time purchase charged to your Apple ID.")
+            } else if let introTerms = eligibleIntroTerms(for: package) {
+                Text(
+                    introTerms.renewalDisclosure(
+                        regularPrice: package.storeProduct.localizedPriceString,
+                        billingUnit: billingUnit(for: package)
+                    )
+                )
             } else {
                 Text(
                     "Payment will be charged to your Apple ID at confirmation. "
@@ -497,15 +700,57 @@ struct TapJailPaywallView: View {
             return "One-time purchase"
         }
 
-        return "Billed \(package.storeProduct.localizedPriceString) \(billingUnit(for: package))"
+        let price = package.storeProduct.localizedPriceString
+        let regularPrice = "Billed \(price) \(billingUnit(for: package))"
+        guard let introTerms = eligibleIntroTerms(for: package) else {
+            return regularPrice
+        }
+
+        return "\(introTerms.offerSummary()), then billed \(price) \(billingUnit(for: package))"
     }
 
     private func purchaseButtonTitle(for package: Package) -> String {
+        if let introTerms = eligibleIntroTerms(for: package) {
+            return introTerms.buttonTitle()
+        }
+
         if isLifetime(package) {
             return "Commit to My Time - \(package.storeProduct.localizedPriceString)"
         }
 
         return "Start My Commitment - \(package.storeProduct.localizedPriceString) \(billingUnit(for: package))"
+    }
+
+    private func refreshIntroEligibility() async {
+        var statuses: [String: IntroEligibilityStatus] = [:]
+        for package in packages {
+            let product = package.storeProduct
+            statuses[product.productIdentifier] = await Purchases.shared.checkTrialOrIntroDiscountEligibility(
+                product: product
+            )
+        }
+        introEligibility = statuses
+    }
+
+    /// Shows an introductory offer only when StoreKit has one and RevenueCat says this user can receive it.
+    /// Unknown eligibility keeps the regular price, so the paywall does not advertise a trial the user cannot get.
+    private func eligibleIntroTerms(for package: Package) -> IntroOfferTerms? {
+        let product = package.storeProduct
+        guard introEligibility[product.productIdentifier] == .eligible,
+              let discount = product.introductoryDiscount,
+              discount.type == .introductory,
+              let paymentMode = IntroOfferPaymentMode(paymentMode: discount.paymentMode),
+              let periodUnit = IntroOfferPeriodUnit(unit: discount.subscriptionPeriod.unit) else {
+            return nil
+        }
+
+        return IntroOfferTerms(
+            paymentMode: paymentMode,
+            localizedPriceString: discount.localizedPriceString,
+            periodValue: discount.subscriptionPeriod.value,
+            periodUnit: periodUnit,
+            numberOfPeriods: discount.numberOfPeriods
+        )
     }
 
     private func isLifetime(_ package: Package) -> Bool {
@@ -530,6 +775,38 @@ struct TapJailPaywallView: View {
 extension View {
     func requiresPro() -> some View {
         self.modifier(ProEntitlementModifier())
+    }
+}
+
+private extension IntroOfferPaymentMode {
+    init?(paymentMode: StoreProductDiscount.PaymentMode) {
+        switch paymentMode {
+        case .freeTrial:
+            self = .freeTrial
+        case .payUpFront:
+            self = .payUpFront
+        case .payAsYouGo:
+            self = .payAsYouGo
+        @unknown default:
+            return nil
+        }
+    }
+}
+
+private extension IntroOfferPeriodUnit {
+    init?(unit: SubscriptionPeriod.Unit) {
+        switch unit {
+        case .day:
+            self = .day
+        case .week:
+            self = .week
+        case .month:
+            self = .month
+        case .year:
+            self = .year
+        @unknown default:
+            return nil
+        }
     }
 }
 

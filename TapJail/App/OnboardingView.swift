@@ -1,5 +1,4 @@
 import Charts
-import StoreKit
 import SwiftUI
 import UserNotifications
 
@@ -39,7 +38,6 @@ struct OnboardingView: View {
 
     // Time savings animation (step 15)
     @State private var tsDotRevealCount = 0
-    @State private var tsPhoneYearsReduced = false
 
     // Notifications screen (step 21)
     @State private var notifCardsVisible = false
@@ -47,13 +45,19 @@ struct OnboardingView: View {
     // Sources
     @State private var showSources = false
 
-    // Star review (step 18)
-    @State private var starRating = 0
+    // Time worth (step 9)
+    @State private var hourlyRateIndex = TimeWorthCalculator.defaultSliderIndex
+    @State private var revealedCost: Double = 0
+
+    // Time savings flip (step 16)
+    @State private var tsOthersDimmed = false
+    @State private var tsFlippedCount = 0
+    @State private var tsShowMoney = false
 
     // Auth error
     @State private var showAuthError = false
 
-    private let totalSteps = 23
+    private let totalSteps = 24
 
     private let sleepYears = 27
     private let workYears = 13
@@ -158,20 +162,21 @@ struct OnboardingView: View {
                 case 6:  goalScreen
                 case 7:  painScreen
                 case 8:  screenTimeScreen
-                case 9:  analyzingScreen
-                case 10: profileScreen
-                case 11: oofScreen
-                case 12: yearsLostScreen
-                case 13: lifeDotsScreen
-                case 14: goodNewsScreen
-                case 15: timeSavingsScreen
-                case 16: whyItWorksScreen
-                case 17: researchScreen
-                case 18: reviewScreen
+                case 9:  timeWorthScreen
+                case 10: analyzingScreen
+                case 11: profileScreen
+                case 12: oofScreen
+                case 13: yearsLostScreen
+                case 14: lifeDotsScreen
+                case 15: goodNewsScreen
+                case 16: timeSavingsScreen
+                case 17: whyItWorksScreen
+                case 18: researchScreen
                 case 19: commitmentScreen
                 case 20: permissionScreen
                 case 21: notificationsScreen
                 case 22: beforeAfterScreen
+                case 23: costRevealScreen
                 default: paywallScreen
                 }
             }
@@ -529,29 +534,6 @@ struct OnboardingView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private func quoteCard(text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: "quote.opening")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(TapJailColor.muted)
-                .frame(width: 32, height: 32)
-                .background(TapJailColor.raised)
-                .clipShape(Circle())
-            Text(text)
-                .font(.tapJail(15))
-                .foregroundStyle(TapJailColor.white)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-        }
-        .padding(16)
-        .background(TapJailColor.surface)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(TapJailColor.divider, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
     // MARK: - Step 4: Personalize
 
     private var personalizeScreen: some View {
@@ -757,6 +739,144 @@ struct OnboardingView: View {
         case ..<8:   return "That's a significant percentage of your life."
         case ..<10:  return "More than a part-time job."
         default:     return "Almost your entire waking life."
+        }
+    }
+
+    // MARK: - Time Worth (after the screen-time slider)
+
+    private var hourlyRate: Double {
+        TimeWorthCalculator.sliderValue(at: hourlyRateIndex)
+    }
+
+    private var yearlyTimeCost: Double? {
+        TimeWorthCalculator.yearlyCost(dailyHours: screenTimeHours, hourlyRate: hourlyRate)
+    }
+
+    private var localCurrencyCode: String {
+        Locale.current.currency?.identifier ?? "USD"
+    }
+
+    private func wholeCurrency(_ value: Double) -> String {
+        value.formatted(.currency(code: localCurrencyCode).precision(.fractionLength(0)))
+    }
+
+    private var hourlyRateText: String {
+        let amount = wholeCurrency(hourlyRate)
+        return TimeWorthCalculator.isTopOfRange(index: hourlyRateIndex) ? "\(amount)+" : amount
+    }
+
+    private var dailyHoursText: String {
+        screenTimeHours.formatted(.number.precision(.fractionLength(0...1)))
+    }
+
+    private var hourlyRateSlider: Binding<Double> {
+        Binding(
+            get: { Double(hourlyRateIndex) },
+            set: { hourlyRateIndex = Int($0.rounded()) }
+        )
+    }
+
+    private var timeWorthScreen: some View {
+        scrollScreen {
+            Spacer().frame(height: 16)
+
+            Text("How much is an hour of your time worth?")
+                .font(.tapJail(26, weight: .bold))
+                .foregroundStyle(TapJailColor.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("What you earn, or what you would pay to get an hour back.")
+                .font(.tapJail(14))
+                .foregroundStyle(TapJailColor.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+
+            Spacer().frame(height: 32)
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(hourlyRateText)
+                    .font(.tapJail(56, weight: .bold))
+                    .foregroundStyle(TapJailColor.red)
+                    .contentTransition(.numericText())
+                    .animation(.easeInOut(duration: 0.1), value: hourlyRateIndex)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+
+                Text("/ hour")
+                    .font(.tapJail(18, weight: .bold))
+                    .foregroundStyle(TapJailColor.muted)
+            }
+            .accessibilityElement(children: .combine)
+
+            Spacer().frame(height: 20)
+
+            Slider(
+                value: hourlyRateSlider,
+                in: 0...Double(TimeWorthCalculator.sliderValues.count - 1),
+                step: 1
+            )
+            .tint(TapJailColor.red)
+            .padding(.horizontal, 4)
+            .accessibilityLabel("Hourly value")
+            .accessibilityValue(hourlyRateText)
+            .onChange(of: hourlyRateIndex) { _, _ in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+
+            HStack {
+                Text(wholeCurrency(TimeWorthCalculator.sliderValues.first ?? 1))
+                    .font(.tapJail(12)).foregroundStyle(TapJailColor.muted)
+                Spacer()
+                Text("\(wholeCurrency(TimeWorthCalculator.sliderValues.last ?? 1000))+")
+                    .font(.tapJail(12)).foregroundStyle(TapJailColor.muted)
+            }
+
+            if let yearlyTimeCost {
+                Spacer().frame(height: 28)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("At \(dailyHoursText) h/day, your phone time is worth about")
+                        .font(.tapJail(15))
+                        .foregroundStyle(TapJailColor.white)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(wholeCurrency(yearlyTimeCost))
+                            .font(.tapJail(34, weight: .bold))
+                            .foregroundStyle(TapJailColor.white)
+                            .contentTransition(.numericText())
+                            .animation(.easeInOut(duration: 0.1), value: hourlyRateIndex)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+
+                        Text("a year")
+                            .font(.tapJail(18, weight: .bold))
+                            .foregroundStyle(TapJailColor.muted)
+                    }
+
+                    Text("Based on the hours and hourly value you entered.")
+                        .font(.tapJail(12))
+                        .foregroundStyle(TapJailColor.muted)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(TapJailColor.surface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(TapJailColor.divider, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+
+            Spacer().frame(height: 28)
+
+            primaryButton("Continue") {
+                TimeWorthStore.save(dailyHours: screenTimeHours, hourlyRate: hourlyRate)
+                advance()
+            }
         }
     }
 
@@ -1073,11 +1193,19 @@ struct OnboardingView: View {
         max(0, yearsLost - yearsRecovered)
     }
 
+    private var hoursBackPerDay: Double {
+        screenTimeHours / 2
+    }
+
+    private var yearlyValueBack: Double? {
+        TimeWorthCalculator.yearlyCost(dailyHours: hoursBackPerDay, hourlyRate: hourlyRate)
+    }
+
     private var timeSavingsScreen: some View {
         VStack(spacing: 0) {
-            Spacer()
+            Spacer(minLength: 92)
 
-            Text("Here's what that looks like.")
+            Text("Here's what TapJail\ncould give back.")
                 .font(.tapJail(26, weight: .bold))
                 .foregroundStyle(TapJailColor.white)
                 .multilineTextAlignment(.center)
@@ -1089,77 +1217,95 @@ struct OnboardingView: View {
                 sleepYears: sleepYears,
                 workYears: workYears,
                 revealed: tsDotRevealCount,
-                savedCount: tsPhoneYearsReduced ? yearsRecovered : 0
+                dimNonPhone: tsOthersDimmed,
+                flippedCount: tsFlippedCount,
+                dotSize: 20,
+                spacing: 7
             )
 
             Spacer().frame(height: 20)
 
-            VStack(spacing: 8) {
-                HStack(spacing: 20) {
-                    legendDot(color: TapJailColor.raised, label: "\(freeYears) yrs free time")
-                    legendDot(color: TapJailColor.red, label: "~\(yearsLost) yrs screen time")
-                }
-                HStack(spacing: 20) {
-                    legendDot(color: TapJailColor.blue, label: "\(sleepYears) yrs asleep")
-                    legendDot(color: TapJailColor.green, label: "\(workYears) yrs working")
-                }
-                if tsPhoneYearsReduced {
-                    HStack(spacing: 6) {
-                        ZStack {
-                            Circle().fill(TapJailColor.red).frame(width: 10, height: 10)
-                            Circle().stroke(Color.purple, lineWidth: 2).frame(width: 10, height: 10)
-                        }
-                        Text("~\(yearsRecovered) yrs possible time back")
-                            .font(.tapJail(12))
-                            .foregroundStyle(TapJailColor.muted)
-                    }
-                    .transition(.opacity)
-                }
+            HStack(spacing: 20) {
+                legendDot(color: TapJailColor.red, label: "~\(yearsLost - tsFlippedCount) yrs on your phone")
+                legendDot(color: TapJailColor.green, label: "~\(tsFlippedCount) yrs back")
             }
+            .contentTransition(.numericText())
+            .opacity(tsOthersDimmed ? 1 : 0)
 
-            Text("Based on an 80-year life.")
+            Text("Based on an 80-year life and cutting your screen time in half.")
                 .font(.tapJail(11))
                 .foregroundStyle(TapJailColor.muted.opacity(0.55))
-                .padding(.top, 10)
-
-            Spacer().frame(height: 32)
-
-            if tsPhoneYearsReduced {
-                VStack(spacing: 6) {
-                    Text("~\(yearsRecovered) years")
-                        .font(.tapJail(48, weight: .bold))
-                        .foregroundStyle(TapJailColor.green)
-                    Text("potentially back in your life.")
-                        .font(.tapJail(18))
-                        .foregroundStyle(TapJailColor.muted)
-                }
                 .multilineTextAlignment(.center)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-            } else {
-                Color.clear.frame(height: 80)
-            }
+                .padding(.top, 10)
+                .padding(.horizontal, 24)
 
-            Spacer()
+            Spacer().frame(height: 28)
+
+            VStack(spacing: 6) {
+                Text("~\(tsFlippedCount) years")
+                    .font(.tapJail(48, weight: .bold))
+                    .foregroundStyle(TapJailColor.green)
+                    .contentTransition(.numericText())
+
+                Text("back in your life.")
+                    .font(.tapJail(18))
+                    .foregroundStyle(TapJailColor.muted)
+
+                if tsShowMoney, let yearlyValueBack {
+                    Text("That's \(hoursBackPerDay.formatted(.number.precision(.fractionLength(0...1)))) hours a day, worth about \(wholeCurrency(yearlyValueBack)) a year at your rate.")
+                        .font(.tapJail(15, weight: .bold))
+                        .foregroundStyle(TapJailColor.white)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 10)
+                        .padding(.horizontal, 24)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .multilineTextAlignment(.center)
+            .opacity(tsOthersDimmed ? 1 : 0)
+            .frame(minHeight: 140, alignment: .top)
+
+            Spacer(minLength: 16)
 
             primaryButton("Continue") { advance() }
                 .padding(.horizontal, 24)
 
             Spacer().frame(height: 50)
         }
-        .animation(.easeInOut(duration: 0.4), value: tsPhoneYearsReduced)
-        .task {
-            for i in 0...80 {
-                try? await Task.sleep(nanoseconds: 18_000_000)
-                tsDotRevealCount = i
-            }
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            withAnimation(.easeInOut(duration: 0.3)) {
-                tsPhoneYearsReduced = true
-            }
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-        }
+        .task { await runTimeSavingsAnimation() }
         .onAppear {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
+    }
+
+    /// Reveal the life grid, fade everything but phone time, then flip the saved years
+    /// from red to green one at a time with a tick, and finally show what that time is worth.
+    private func runTimeSavingsAnimation() async {
+        // Each sleep throws when the user leaves the screen, which ends the sequence there.
+        do {
+            for i in 0...80 {
+                try await Task.sleep(for: .milliseconds(16))
+                tsDotRevealCount = i
+            }
+
+            try await Task.sleep(for: .milliseconds(450))
+            withAnimation(.easeInOut(duration: 0.45)) { tsOthersDimmed = true }
+            try await Task.sleep(for: .milliseconds(600))
+
+            let toFlip = yearsRecovered
+            let interval = min(0.16, 2.2 / Double(max(toFlip, 1)))
+            let tick = UIImpactFeedbackGenerator(style: .light)
+            for _ in 0..<toFlip {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) { tsFlippedCount += 1 }
+                tick.impactOccurred()
+                try await Task.sleep(for: .seconds(interval))
+            }
+
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            try await Task.sleep(for: .milliseconds(300))
+            withAnimation(.easeOut(duration: 0.35)) { tsShowMoney = true }
+        } catch {
+            return
         }
     }
 
@@ -1307,64 +1453,6 @@ struct OnboardingView: View {
                 .stroke(TapJailColor.divider, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    // MARK: - Step 17: Review Request
-
-    private var reviewScreen: some View {
-        scrollScreen {
-            Spacer().frame(height: 16)
-
-            Text("Want to help others\nreduce screen time?")
-                .font(.tapJail(26, weight: .bold))
-                .foregroundStyle(TapJailColor.white)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text("Leave a rating — it helps others find TapJail.")
-                .font(.tapJail(15))
-                .foregroundStyle(TapJailColor.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Spacer().frame(height: 28)
-
-            HStack(spacing: 12) {
-                ForEach(1...5, id: \.self) { star in
-                    Button {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        withAnimation(.spring(response: 0.22, dampingFraction: 0.6)) {
-                            starRating = star
-                        }
-                        if star >= 4 {
-#if !targetEnvironment(simulator)
-                            if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                                SKStoreReviewController.requestReview(in: scene)
-                            }
-#endif
-                        }
-                    } label: {
-                        Image(systemName: star <= starRating ? "star.fill" : "star")
-                            .font(.system(size: 32))
-                            .foregroundStyle(star <= starRating ? TapJailColor.red : TapJailColor.muted)
-                            .scaleEffect(star <= starRating ? 1.1 : 1)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .frame(maxWidth: .infinity)
-
-            Spacer().frame(height: 24)
-
-            quoteCard(text: "My screen time dropped from 6 hours to under 2. The tap requirement made me realize how often I was picking up my phone for no reason.")
-
-            Spacer()
-
-            primaryButton("Continue") { advance() }
-
-            Button("Not now") { advance() }
-                .font(.tapJail(15))
-                .foregroundStyle(TapJailColor.muted)
-                .padding(.top, 4)
-        }
     }
 
     // MARK: - Step 18: Commitment Tap
@@ -1755,6 +1843,68 @@ struct OnboardingView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    // MARK: - Cost Reveal (right before the paywall)
+
+    private var costRevealScreen: some View {
+        VStack(spacing: 0) {
+            Spacer()
+
+            Text("THE REAL PRICE OF YOUR PHONE")
+                .font(.tapJail(12, weight: .bold))
+                .foregroundStyle(TapJailColor.muted)
+                .tracking(1.2)
+
+            Spacer().frame(height: 18)
+
+            Text("Your phone costs you")
+                .font(.tapJail(22, weight: .bold))
+                .foregroundStyle(TapJailColor.white)
+
+            Text(wholeCurrency(revealedCost))
+                .font(.tapJail(64, weight: .bold))
+                .foregroundStyle(TapJailColor.red)
+                .contentTransition(.numericText(value: revealedCost))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, 24)
+
+            Text("a year.")
+                .font(.tapJail(22, weight: .bold))
+                .foregroundStyle(TapJailColor.white)
+
+            Spacer().frame(height: 24)
+
+            if let yearlyTimeCost {
+                VStack(spacing: 6) {
+                    Text("\(dailyHoursText) h/day × 365 days × \(hourlyRateText)/hour")
+                        .font(.tapJail(14))
+                        .foregroundStyle(TapJailColor.muted)
+
+                    Text("About \(wholeCurrency(yearlyTimeCost / 12)) every month.")
+                        .font(.tapJail(14))
+                        .foregroundStyle(TapJailColor.muted)
+                }
+                .padding(.horizontal, 24)
+            }
+
+            Spacer()
+
+            primaryButton("Take it back") { advance() }
+                .padding(.horizontal, 24)
+
+            Spacer().frame(height: 50)
+        }
+        .multilineTextAlignment(.center)
+        .task {
+            revealedCost = 0
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation(.easeOut(duration: 1.1)) {
+                revealedCost = yearlyTimeCost ?? 0
+            }
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        }
+    }
+
     // MARK: - Step 22 (default): Paywall
 
     private var paywallScreen: some View {
@@ -1917,14 +2067,17 @@ struct LifeDotsGrid: View {
     let sleepYears: Int
     let workYears: Int
     let revealed: Int
-    var savedCount: Int = 0
+    /// Fades every dot that is not phone time, so the phone years stand alone.
+    var dimNonPhone: Bool = false
+    /// Phone-time dots, counted from the start of the phone zone, that have flipped to "time back".
+    var flippedCount: Int = 0
+    var dotSize: CGFloat = 14
+    var spacing: CGFloat = 6
 
     private let totalDots = 80
     private let columns = 10
 
     var body: some View {
-        let dotSize: CGFloat = 14
-        let spacing: CGFloat = 6
         let phoneStart = totalDots - yearsLost
         let workStart = phoneStart - workYears
         let sleepStart = workStart - sleepYears
@@ -1935,10 +2088,11 @@ struct LifeDotsGrid: View {
         ) {
             ForEach(0..<totalDots, id: \.self) { index in
                 let isRevealed = index < revealed
-                // Saved dots are the first `savedCount` dots inside the phone zone
-                let isSaved = savedCount > 0 && index >= phoneStart && index < phoneStart + savedCount
+                let isPhone = index >= phoneStart
+                let isFlipped = isPhone && index < phoneStart + flippedCount
                 let color: Color = {
-                    if index >= phoneStart { return TapJailColor.red }
+                    if isFlipped { return TapJailColor.green }
+                    if isPhone { return TapJailColor.red }
                     if index >= workStart  { return TapJailColor.green }
                     if index >= sleepStart { return TapJailColor.blue }
                     return TapJailColor.raised
@@ -1947,16 +2101,16 @@ struct LifeDotsGrid: View {
                 Circle()
                     .fill(isRevealed ? color : Color.clear)
                     .frame(width: dotSize, height: dotSize)
-                    .overlay(
-                        Circle()
-                            .stroke(Color.purple, lineWidth: 2)
-                            .opacity(isSaved && isRevealed ? 1 : 0)
-                    )
+                    .opacity(dimNonPhone && !isPhone ? 0.15 : 1)
+                    .scaleEffect(isFlipped ? 1.18 : 1)
                     .animation(.easeOut(duration: 0.04).delay(Double(index) * 0.015), value: revealed)
                     .animation(.easeInOut(duration: 0.35).delay(Double(totalDots - 1 - index) * 0.02), value: yearsLost)
-                    .animation(.easeInOut(duration: 0.3), value: savedCount)
+                    .animation(.easeInOut(duration: 0.45), value: dimNonPhone)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.55), value: isFlipped)
             }
         }
+        .accessibilityElement()
+        .accessibilityLabel("80 dots, one per year of life. \(yearsLost) are screen time, \(flippedCount) of those turned into time back.")
     }
 }
 

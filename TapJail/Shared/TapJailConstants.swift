@@ -65,6 +65,14 @@ enum TapJailConstants {
         static let hasSeenSetupGuide = "hasSeenSetupGuide"
         static let emotionalLevel = "emotionalLevel"
         static let prisonMessageRotation = "prisonMessageRotation"
+        static let onboardingDailyPhoneHours = "onboardingDailyPhoneHours"
+        static let onboardingHourlyTimeValue = "onboardingHourlyTimeValue"
+        static let onboardingYearlyTimeCost = "onboardingYearlyTimeCost"
+        static let reviewRequestedForVersion = "reviewRequestedForVersion"
+    }
+
+    enum NotificationID {
+        static let trialEndingReminder = "tapjail.trial-ending-reminder"
     }
 
     enum RevenueCat {
