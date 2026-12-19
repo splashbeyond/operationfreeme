@@ -206,6 +206,7 @@ final class JailController: ObservableObject {
             defaults?.set(false, forKey: TapJailConstants.StorageKey.bonusBudgetChangeAvailable)
             pendingBudgetMinutes = nil
             pendingSelection = nil
+            ReviewPrompter.requestAfterMilestone()
             return true
         }
 
@@ -243,6 +244,7 @@ final class JailController: ObservableObject {
                     forKey: TapJailConstants.StorageKey.isExtensionActive
                 )
                 isExtensionActive = true
+                ReviewPrompter.requestAfterMilestone()
                 sendExtensionGrantedNotification(
                     extensionMinutes: extensionMinutes,
                     nextTapTarget: nextTapTarget
@@ -254,6 +256,7 @@ final class JailController: ObservableObject {
             defaults?.set(false, forKey: TapJailConstants.StorageKey.isExtensionActive)
             isExtensionActive = false
             activityCenter.stopMonitoring([TapJailConstants.DeviceActivity.extensionBudget])
+            ReviewPrompter.requestAfterMilestone()
             sendUnlockedUntilMidnightNotification()
         }
     }

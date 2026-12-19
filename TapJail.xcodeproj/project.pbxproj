@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7A11D50000000000000000BB /* TrialReminderScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11D50000000000000000AA /* TrialReminderScheduler.swift */; };
+		7A11D40000000000000000BB /* TrialTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11D40000000000000000AA /* TrialTimeline.swift */; };
+		7A11D30000000000000000BB /* ReviewPrompter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11D30000000000000000AA /* ReviewPrompter.swift */; };
+		7A11D20000000000000000BB /* TimeWorthStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11D20000000000000000AA /* TimeWorthStore.swift */; };
+		7A11D10000000000000000BB /* TimeWorthCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11D10000000000000000AA /* TimeWorthCalculator.swift */; };
 		100000000000000000000001 /* TapJailApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000101 /* TapJailApp.swift */; };
 		100000000000000000000002 /* JailController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000102 /* JailController.swift */; };
 		100000000000000000000003 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000103 /* RootView.swift */; };
@@ -115,6 +120,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7A11D60000000000000000AA /* TapJail.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = TapJail.storekit; sourceTree = "<group>"; };
+		7A11D50000000000000000AA /* TrialReminderScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrialReminderScheduler.swift; sourceTree = "<group>"; };
+		7A11D40000000000000000AA /* TrialTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrialTimeline.swift; sourceTree = "<group>"; };
+		7A11D30000000000000000AA /* ReviewPrompter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewPrompter.swift; sourceTree = "<group>"; };
+		7A11D20000000000000000AA /* TimeWorthStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeWorthStore.swift; sourceTree = "<group>"; };
+		7A11D10000000000000000AA /* TimeWorthCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeWorthCalculator.swift; sourceTree = "<group>"; };
 		100000000000000000000101 /* TapJailApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapJailApp.swift; sourceTree = "<group>"; };
 		100000000000000000000102 /* JailController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JailController.swift; sourceTree = "<group>"; };
 		100000000000000000000103 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -252,6 +263,9 @@
 			isa = PBXGroup;
 			children = (
 				72C73F5E2FD50000000A1BC9 /* BudgetPolicy.swift */,
+				7A11D30000000000000000AA /* ReviewPrompter.swift */,
+				7A11D20000000000000000AA /* TimeWorthStore.swift */,
+				7A11D10000000000000000AA /* TimeWorthCalculator.swift */,
 				100000000000000000000106 /* TapJailConstants.swift */,
 			);
 			path = Shared;
@@ -263,6 +277,7 @@
 				100000000000000000000107 /* Assets.xcassets */,
 				100000000000000000000809 /* Fonts */,
 				100000000000000000000130 /* PrivacyInfo.xcprivacy */,
+				7A11D60000000000000000AA /* TapJail.storekit */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -355,6 +370,8 @@
 			children = (
 				72C73F532FD4FFBB000A1BC9 /* CustomerCenterSheet.swift */,
 				72C73F602FD50100000A1BC9 /* IntroOfferCopy.swift */,
+				7A11D50000000000000000AA /* TrialReminderScheduler.swift */,
+				7A11D40000000000000000AA /* TrialTimeline.swift */,
 				72C73F542FD4FFBB000A1BC9 /* PaywallView.swift */,
 				72C73F552FD4FFBB000A1BC9 /* PurchaseManager.swift */,
 			);
@@ -584,6 +601,11 @@
 				100000000000000000000021 /* OnboardingView.swift in Sources */,
 				72C73F572FD4FFBB000A1BC9 /* CustomerCenterSheet.swift in Sources */,
 				72C73F612FD50100000A1BC9 /* IntroOfferCopy.swift in Sources */,
+				7A11D50000000000000000BB /* TrialReminderScheduler.swift in Sources */,
+				7A11D40000000000000000BB /* TrialTimeline.swift in Sources */,
+				7A11D30000000000000000BB /* ReviewPrompter.swift in Sources */,
+				7A11D20000000000000000BB /* TimeWorthStore.swift in Sources */,
+				7A11D10000000000000000BB /* TimeWorthCalculator.swift in Sources */,
 				72C73F582FD4FFBB000A1BC9 /* PaywallView.swift in Sources */,
 				72C73F592FD4FFBB000A1BC9 /* PurchaseManager.swift in Sources */,
 			);

@@ -1,5 +1,4 @@
 import Charts
-import StoreKit
 import SwiftUI
 import UserNotifications
 
@@ -47,8 +46,11 @@ struct OnboardingView: View {
     // Sources
     @State private var showSources = false
 
-    // Star review (step 18)
-    @State private var starRating = 0
+    // Time worth (step 9)
+    @State private var selectedHourlyPreset: Double?
+    @State private var isCustomHourlySelected = false
+    @State private var customHourlyText = ""
+    @FocusState private var isCustomHourlyFocused: Bool
 
     // Auth error
     @State private var showAuthError = false
@@ -158,16 +160,16 @@ struct OnboardingView: View {
                 case 6:  goalScreen
                 case 7:  painScreen
                 case 8:  screenTimeScreen
-                case 9:  analyzingScreen
-                case 10: profileScreen
-                case 11: oofScreen
-                case 12: yearsLostScreen
-                case 13: lifeDotsScreen
-                case 14: goodNewsScreen
-                case 15: timeSavingsScreen
-                case 16: whyItWorksScreen
-                case 17: researchScreen
-                case 18: reviewScreen
+                case 9:  timeWorthScreen
+                case 10: analyzingScreen
+                case 11: profileScreen
+                case 12: oofScreen
+                case 13: yearsLostScreen
+                case 14: lifeDotsScreen
+                case 15: goodNewsScreen
+                case 16: timeSavingsScreen
+                case 17: whyItWorksScreen
+                case 18: researchScreen
                 case 19: commitmentScreen
                 case 20: permissionScreen
                 case 21: notificationsScreen
@@ -529,29 +531,6 @@ struct OnboardingView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private func quoteCard(text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: "quote.opening")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(TapJailColor.muted)
-                .frame(width: 32, height: 32)
-                .background(TapJailColor.raised)
-                .clipShape(Circle())
-            Text(text)
-                .font(.tapJail(15))
-                .foregroundStyle(TapJailColor.white)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-        }
-        .padding(16)
-        .background(TapJailColor.surface)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(TapJailColor.divider, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
     // MARK: - Step 4: Personalize
 
     private var personalizeScreen: some View {
@@ -758,6 +737,177 @@ struct OnboardingView: View {
         case ..<10:  return "More than a part-time job."
         default:     return "Almost your entire waking life."
         }
+    }
+
+    // MARK: - Time Worth (after the screen-time slider)
+
+    private var hourlyRate: Double? {
+        if isCustomHourlySelected {
+            return TimeWorthCalculator.parseHourlyRate(customHourlyText)
+        }
+        return selectedHourlyPreset
+    }
+
+    private var yearlyTimeCost: Double? {
+        hourlyRate.flatMap {
+            TimeWorthCalculator.yearlyCost(dailyHours: screenTimeHours, hourlyRate: $0)
+        }
+    }
+
+    private var localCurrencyCode: String {
+        Locale.current.currency?.identifier ?? "USD"
+    }
+
+    private func wholeCurrency(_ value: Double) -> String {
+        value.formatted(.currency(code: localCurrencyCode).precision(.fractionLength(0)))
+    }
+
+    private func rateCurrency(_ value: Double) -> String {
+        let fraction = value.rounded() == value ? 0 : 2
+        return value.formatted(.currency(code: localCurrencyCode).precision(.fractionLength(fraction)))
+    }
+
+    private var dailyHoursText: String {
+        screenTimeHours.formatted(.number.precision(.fractionLength(0...1)))
+    }
+
+    private var timeWorthScreen: some View {
+        scrollScreen {
+            Spacer().frame(height: 16)
+
+            Text("How much is an hour of your time worth?")
+                .font(.tapJail(26, weight: .bold))
+                .foregroundStyle(TapJailColor.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("What you earn, or what you would pay to get an hour back.")
+                .font(.tapJail(14))
+                .foregroundStyle(TapJailColor.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer().frame(height: 28)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(TimeWorthCalculator.presetHourlyRates, id: \.self) { rate in
+                    hourlyChoice(
+                        title: rateCurrency(rate),
+                        isSelected: !isCustomHourlySelected && selectedHourlyPreset == rate
+                    ) {
+                        selectedHourlyPreset = rate
+                        isCustomHourlySelected = false
+                        isCustomHourlyFocused = false
+                    }
+                }
+            }
+
+            Spacer().frame(height: 12)
+
+            hourlyChoice(title: "Custom", isSelected: isCustomHourlySelected) {
+                isCustomHourlySelected = true
+                selectedHourlyPreset = nil
+                isCustomHourlyFocused = true
+            }
+
+            if isCustomHourlySelected {
+                Spacer().frame(height: 12)
+
+                TextField("Amount per hour", text: $customHourlyText)
+                    .keyboardType(.decimalPad)
+                    .focused($isCustomHourlyFocused)
+                    .font(.tapJail(20, weight: .bold))
+                    .foregroundStyle(TapJailColor.white)
+                    .padding(16)
+                    .background(TapJailColor.surface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(
+                                hourlyRate == nil && !customHourlyText.isEmpty
+                                    ? TapJailColor.red
+                                    : TapJailColor.divider,
+                                lineWidth: 1
+                            )
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityLabel("Custom hourly value")
+
+                if hourlyRate == nil && !customHourlyText.isEmpty {
+                    Text("Enter an amount greater than zero.")
+                        .font(.tapJail(13))
+                        .foregroundStyle(TapJailColor.red)
+                        .padding(.top, 6)
+                }
+            }
+
+            if let hourlyRate, let yearlyTimeCost {
+                Spacer().frame(height: 24)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("At \(dailyHoursText) h/day and \(rateCurrency(hourlyRate))/hour, your phone time is worth about")
+                        .font(.tapJail(15))
+                        .foregroundStyle(TapJailColor.white)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(wholeCurrency(yearlyTimeCost))
+                            .font(.tapJail(34, weight: .bold))
+                            .foregroundStyle(TapJailColor.red)
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+
+                        Text("a year")
+                            .font(.tapJail(18, weight: .bold))
+                            .foregroundStyle(TapJailColor.muted)
+                    }
+
+                    Text("Based on the hours and hourly value you entered.")
+                        .font(.tapJail(12))
+                        .foregroundStyle(TapJailColor.muted)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(TapJailColor.surface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(TapJailColor.divider, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+
+            Spacer().frame(height: 28)
+
+            primaryButton("Continue", disabled: hourlyRate == nil) {
+                guard let hourlyRate else { return }
+                isCustomHourlyFocused = false
+                TimeWorthStore.save(dailyHours: screenTimeHours, hourlyRate: hourlyRate)
+                advance()
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func hourlyChoice(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            action()
+        } label: {
+            Text(title)
+                .font(.tapJail(18, weight: .bold))
+                .foregroundStyle(TapJailColor.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(isSelected ? TapJailColor.red.opacity(0.14) : TapJailColor.surface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(isSelected ? TapJailColor.red : TapJailColor.divider, lineWidth: isSelected ? 2 : 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - Step 8: Analyzing
@@ -1307,64 +1457,6 @@ struct OnboardingView: View {
                 .stroke(TapJailColor.divider, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    // MARK: - Step 17: Review Request
-
-    private var reviewScreen: some View {
-        scrollScreen {
-            Spacer().frame(height: 16)
-
-            Text("Want to help others\nreduce screen time?")
-                .font(.tapJail(26, weight: .bold))
-                .foregroundStyle(TapJailColor.white)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text("Leave a rating — it helps others find TapJail.")
-                .font(.tapJail(15))
-                .foregroundStyle(TapJailColor.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Spacer().frame(height: 28)
-
-            HStack(spacing: 12) {
-                ForEach(1...5, id: \.self) { star in
-                    Button {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        withAnimation(.spring(response: 0.22, dampingFraction: 0.6)) {
-                            starRating = star
-                        }
-                        if star >= 4 {
-#if !targetEnvironment(simulator)
-                            if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                                SKStoreReviewController.requestReview(in: scene)
-                            }
-#endif
-                        }
-                    } label: {
-                        Image(systemName: star <= starRating ? "star.fill" : "star")
-                            .font(.system(size: 32))
-                            .foregroundStyle(star <= starRating ? TapJailColor.red : TapJailColor.muted)
-                            .scaleEffect(star <= starRating ? 1.1 : 1)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .frame(maxWidth: .infinity)
-
-            Spacer().frame(height: 24)
-
-            quoteCard(text: "My screen time dropped from 6 hours to under 2. The tap requirement made me realize how often I was picking up my phone for no reason.")
-
-            Spacer()
-
-            primaryButton("Continue") { advance() }
-
-            Button("Not now") { advance() }
-                .font(.tapJail(15))
-                .foregroundStyle(TapJailColor.muted)
-                .padding(.top, 4)
-        }
     }
 
     // MARK: - Step 18: Commitment Tap

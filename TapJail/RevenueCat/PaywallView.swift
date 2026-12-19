@@ -1,5 +1,6 @@
 import RevenueCat
 import SwiftUI
+import UserNotifications
 
 struct TapJailPaywallView: View {
     @EnvironmentObject private var purchases: PurchaseManager
@@ -8,6 +9,8 @@ struct TapJailPaywallView: View {
 
     @State private var selectedPackageIdentifier: String?
     @State private var introEligibility: [String: IntroEligibilityStatus] = [:]
+    @State private var timeWorth: TimeWorthStore.Answers? = TimeWorthStore.load()
+    @State private var canPromiseReminder = false
 
     private var packages: [Package] {
         let availablePackages = purchases.offerings?.current?.availablePackages ?? []
@@ -40,11 +43,29 @@ struct TapJailPaywallView: View {
                     if packages.isEmpty {
                         unavailableState
                     } else {
+                        if let timeWorth {
+                            valueAnchor(for: timeWorth)
+                        }
+
                         packageOptions
 
                         if let selectedPackage {
                             purchaseSummary(for: selectedPackage)
+
+                            if let timeline = trialTimeline(for: selectedPackage) {
+                                trialTimelineView(timeline, package: selectedPackage)
+                            }
+
                             purchaseButton(for: selectedPackage)
+
+                            if let timeline = trialTimeline(for: selectedPackage) {
+                                Text("\(timeline.trialDays) days free, then \(selectedPackage.storeProduct.localizedPriceString) \(billingUnit(for: selectedPackage)). Cancel anytime.")
+                                    .font(.tapJail(14, weight: .bold))
+                                    .foregroundStyle(TapJailColor.white)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
                             renewalDisclosure(for: selectedPackage)
                         }
                     }
@@ -71,6 +92,8 @@ struct TapJailPaywallView: View {
                 await purchases.refresh()
             }
             selectDefaultPackage()
+            timeWorth = TimeWorthStore.load()
+            await refreshReminderPermission()
             await refreshIntroEligibility()
         }
         .onChange(of: packages.map(\.identifier)) { _, _ in
@@ -125,7 +148,6 @@ struct TapJailPaywallView: View {
                 Text("365")
                     .font(.tapJail(48, weight: .bold))
                     .foregroundStyle(TapJailColor.white)
-                    .monospacedDigit()
 
                 Text("hours a year")
                     .font(.tapJail(18, weight: .bold))
@@ -304,10 +326,17 @@ struct TapJailPaywallView: View {
 
                         Spacer(minLength: 12)
 
-                        Text(package.storeProduct.localizedPriceString)
-                            .font(.tapJail(20, weight: .bold))
-                            .foregroundStyle(TapJailColor.white)
-                            .monospacedDigit()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(package.storeProduct.localizedPriceString)
+                                .font(.tapJail(20, weight: .bold))
+                                .foregroundStyle(TapJailColor.white)
+
+                            if isYearly(package), let perWeek = weeklyEquivalent(for: package) {
+                                Text("\(perWeek)/week")
+                                    .font(.tapJail(12))
+                                    .foregroundStyle(TapJailColor.muted)
+                            }
+                        }
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity)
@@ -326,6 +355,155 @@ struct TapJailPaywallView: View {
                     "\(planName(for: package)), \(billingDescription(for: package))"
                 )
             }
+        }
+    }
+
+    private func valueAnchor(for answers: TimeWorthStore.Answers) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let cost = answers.yearlyCost {
+                Text("You estimated your phone time is worth about \(Self.wholeCurrency(cost)) a year.")
+                    .font(.tapJail(15, weight: .bold))
+                    .foregroundStyle(TapJailColor.white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let yearly = packages.first(where: isYearly), selectedPackage.map(isYearly) == true {
+                Text("TapJail Pro Yearly is \(yearly.storeProduct.localizedPriceString) a year.")
+                    .font(.tapJail(14))
+                    .foregroundStyle(TapJailColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(TapJailColor.surface)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(TapJailColor.divider, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Live yearly price / 52, formatted with the product's own currency formatter.
+    private func weeklyEquivalent(for package: Package) -> String? {
+        let product = package.storeProduct
+        guard let formatter = product.priceFormatter?.copy() as? NumberFormatter else { return nil }
+        formatter.roundingMode = .halfUp
+        let weekly = product.price / 52
+        return formatter.string(from: weekly as NSDecimalNumber)
+    }
+
+    private static func wholeCurrency(_ value: Double) -> String {
+        let code = Locale.current.currency?.identifier ?? "USD"
+        return value.formatted(.currency(code: code).precision(.fractionLength(0)))
+    }
+
+    private func trialTimeline(for package: Package) -> TrialTimeline? {
+        guard isYearly(package),
+              let terms = eligibleIntroTerms(for: package),
+              terms.paymentMode == .freeTrial else {
+            return nil
+        }
+        return TrialTimeline(
+            today: Date(),
+            periodValue: terms.periodValue,
+            periodUnit: terms.periodUnit,
+            numberOfPeriods: terms.numberOfPeriods
+        )
+    }
+
+    private func trialTimelineView(_ timeline: TrialTimeline, package: Package) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("HOW YOUR TRIAL WORKS")
+                .font(.tapJail(12, weight: .bold))
+                .foregroundStyle(TapJailColor.muted)
+                .tracking(1.1)
+                .padding(.bottom, 14)
+
+            timelineStep(
+                icon: "lock.open.fill",
+                label: "Today, \(Self.shortDate(timeline.start))",
+                detail: "Unlock TapJail and set your first daily limit.",
+                isLast: false
+            )
+
+            if let reminderDate = timeline.reminderDate, let reminderDay = timeline.reminderDay {
+                timelineStep(
+                    icon: "bell.fill",
+                    label: "Day \(reminderDay), \(Self.shortDate(reminderDate))",
+                    detail: canPromiseReminder
+                        ? "We'll remind you before your trial ends."
+                        : "Two days before your trial ends.",
+                    isLast: false
+                )
+            }
+
+            timelineStep(
+                icon: "creditcard.fill",
+                label: "Day \(timeline.trialDays), \(Self.shortDate(timeline.billingDate))",
+                detail: "Your trial ends and you'll be billed \(package.storeProduct.localizedPriceString) \(billingUnit(for: package)) unless you cancel.",
+                isLast: true
+            )
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(TapJailColor.surface)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(TapJailColor.divider, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func timelineStep(icon: String, label: String, detail: String, isLast: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 0) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(TapJailColor.black)
+                    .frame(width: 28, height: 28)
+                    .background(TapJailColor.green)
+                    .clipShape(Circle())
+
+                if !isLast {
+                    Rectangle()
+                        .fill(TapJailColor.divider)
+                        .frame(width: 2)
+                        .frame(maxHeight: .infinity)
+                }
+            }
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                    .font(.tapJail(15, weight: .bold))
+                    .foregroundStyle(TapJailColor.white)
+
+                Text(detail)
+                    .font(.tapJail(13))
+                    .foregroundStyle(TapJailColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.bottom, isLast ? 0 : 16)
+
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func shortDate(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    /// The timeline promises a reminder only if one can actually be delivered.
+    private func refreshReminderPermission() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral, .notDetermined:
+            canPromiseReminder = true
+        default:
+            canPromiseReminder = false
         }
     }
 
@@ -354,7 +532,6 @@ struct TapJailPaywallView: View {
                     Text(package.storeProduct.localizedPriceString)
                         .font(.tapJail(46, weight: .bold))
                         .foregroundStyle(TapJailColor.white)
-                        .monospacedDigit()
 
                     Text(billingUnit(for: package))
                         .font(.tapJail(18, weight: .bold))
